@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SkillCraft Task 03 – Tic‑Tac‑Toe</title>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;800&display=swap" rel="stylesheet">
+  <style>
+    :root{
+      --bg:#0b1020;--panel:#121936;--tile:#0e152a;--text:#eaf2ff;--muted:#a9b3c9;--brand:#4fd1c5;--brand2:#7aa2ff;--win:#22c55e;--lose:#ef4444;--radius:16px;--border:#1e2a4a
+    }
+    *{box-sizing:border-box}
+    html,body{margin:0;background:var(--bg);color:var(--text);font-family:Poppins,system-ui,Segoe UI,Roboto,Arial}
+    .wrap{min-height:100svh;display:grid;place-items:center;padding:24px}
+    .app{width:min(980px,92vw);display:grid;gap:18px}
+    .card{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:18px}
+    h1{margin:0 0 6px;font-weight:800;letter-spacing:.3px;color:var(--brand)}
+    p{margin:0;color:var(--muted)}
+
+    /* Controls */
+    .controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+    .controls .left{display:flex;gap:10px;align-items:center}
+    select,button{background:#ffffff10;color:var(--text);border:1px solid var(--border);border-radius:12px;padding:10px 12px;font-weight:600}
+    button.primary{background:linear-gradient(135deg,var(--brand),var(--brand2));color:#081120;border-color:transparent}
+    button:disabled{opacity:.6}
+
+    /* Board */
+    .board{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:8px}
+    .cell{aspect-ratio:1/1;display:grid;place-items:center;background:var(--tile);border:1px solid var(--border);border-radius:14px;font-size:clamp(44px,10vw,64px);font-weight:800;cursor:pointer;user-select:none;transition:transform .06s ease, background .2s}
+    .cell:hover{background:#ffffff0f}
+    .cell[aria-disabled="true"]{cursor:not-allowed;opacity:.7}
+    .cell.win{outline:3px solid var(--win)}
+
+    /* Info + Laps style list */
+    .status{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-top:6px}
+    .scores{display:flex;gap:12px;color:var(--muted)}
+    .scores .pill{background:#ffffff10;border:1px solid var(--border);padding:8px 10px;border-radius:999px}
+
+    footer{color:var(--muted);text-align:center;margin-top:6px}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="app card">
+      <div>
+        <h1>Tic‑Tac‑Toe</h1>
+        <p>Play vs <strong>Friend</strong> or an <strong>Unbeatable Computer</strong>. First to align three wins!</p>
+      </div>
+
+      <div class="controls card" role="region" aria-label="Game controls">
+        <div class="left">
+          <label for="mode">Mode</label>
+          <select id="mode" aria-label="Choose game mode">
+            <option value="pvp">Player vs Player</option>
+            <option value="ai">Player vs Computer</option>
+          </select>
+          <span id="turn" aria-live="polite">Turn: X</span>
+        </div>
+        <div class="right" style="display:flex;gap:8px">
+          <button id="reset">Reset</button>
+          <button id="new" class="primary">New Game</button>
+        </div>
+      </div>
+
+      <div class="board" id="board" role="grid" aria-label="Tic Tac Toe board"></div>
+
+      <div class="status">
+        <div class="scores">
+          <span class="pill">X: <b id="sx">0</b></span>
+          <span class="pill">O: <b id="so">0</b></span>
+          <span class="pill">Draws: <b id="sd">0</b></span>
+        </div>
+        <div id="result" aria-live="polite"></div>
+      </div>
+
+      <footer>SkillCraft Technology – Task 03 Demo</footer>
+    </div>
+  </div>
+
+  <script>
+    const boardEl = document.getElementById('board');
+    const modeEl = document.getElementById('mode');
+    const turnEl = document.getElementById('turn');
+    const resultEl = document.getElementById('result');
+    const sx = document.getElementById('sx');
+    const so = document.getElementById('so');
+    const sd = document.getElementById('sd');
+
+    const resetBtn = document.getElementById('reset');
+    const newBtn = document.getElementById('new');
+
+    let board, xTurn, locked;
+    let scores = {X:0, O:0, D:0};
+
+    const wins = [
+      [0,1,2],[3,4,5],[6,7,8],
+      [0,3,6],[1,4,7],[2,5,8],
+      [0,4,8],[2,4,6]
+    ];
+
+    function setupBoard(){
+      boardEl.innerHTML='';
+      for(let i=0;i<9;i++){
+        const c=document.createElement('button');
+        c.className='cell';
+        c.setAttribute('role','gridcell');
+        c.setAttribute('data-i',i);
+        c.addEventListener('click',()=>play(i));
+        boardEl.appendChild(c);
+      }
+    }
+
+    function newGame(){
+      board = Array(9).fill(null);
+      xTurn = true; locked=false; resultEl.textContent='';
+      updateTurn();
+      document.querySelectorAll('.cell').forEach(el=>{el.textContent=''; el.classList.remove('win'); el.setAttribute('aria-disabled','false');});
+      if(modeEl.value==='ai' && !xTurn) aiMove();
+    }
+
+    function updateTurn(){ turnEl.textContent = 'Turn: ' + (xTurn? 'X':'O'); }
+
+    function play(i){
+      if(locked || board[i]) return;
+      const mark = xTurn? 'X':'O';
+      board[i]=mark;
+      const cell = boardEl.children[i];
+      cell.textContent = mark;
+      const state = evaluate(board);
+      if(state.done){ endGame(state); return; }
+      xTurn=!xTurn; updateTurn();
+      if(modeEl.value==='ai' && !xTurn){
+        setTimeout(aiMove, 200);
+      }
+    }
+
+    function endGame(state){
+      locked=true;
+      if(state.winner){
+        resultEl.textContent = state.winner+' wins!';
+        scores[state.winner]++;
+        (state.line||[]).forEach(idx=>boardEl.children[idx].classList.add('win'));
+      }else{ resultEl.textContent = 'Draw!'; scores.D++; }
+      sx.textContent=scores.X; so.textContent=scores.O; sd.textContent=scores.D;
+      document.querySelectorAll('.cell').forEach(el=>el.setAttribute('aria-disabled','true'));
+    }
+
+    function evaluate(b){
+      for(const line of wins){
+        const [a,b1,c]=line; const v=b[a];
+        if(v && v===b[b1] && v===b[c]) return {done:true,winner:v,line};
+      }
+      if(b.every(Boolean)) return {done:true,winner:null};
+      return {done:false};
+    }
+
+    // Unbeatable AI using minimax with pruning
+    function aiMove(){
+      if(locked) return;
+      const best = minimax(board,false,-Infinity,Infinity); // O is AI
+      play(best.index);
+    }
+
+    function available(b){
+      const arr=[]; for(let i=0;i<9;i++) if(!b[i]) arr.push(i); return arr;
+    }
+
+    function minimax(b, xTurnLocal, alpha, beta){
+      const state = evaluate(b);
+      if(state.done){
+        if(state.winner==='O') return {score:1};
+        if(state.winner==='X') return {score:-1};
+        return {score:0};
+      }
+      let best = {score: xTurnLocal? -Infinity: Infinity, index:null};
+      for(const i of available(b)){
+        b[i] = xTurnLocal? 'X':'O';
+        const {score} = minimax(b, !xTurnLocal, alpha, beta);
+        b[i] = null;
+        if(xTurnLocal){ // maximize X
+          if(score>best.score){best={score,index:i}}
+          alpha=Math.max(alpha,score); if(beta<=alpha) break;
+        }else{ // minimize for O's opponent (X)
+          if(score<best.score){best={score,index:i}}
+          beta=Math.min(beta,score); if(beta<=alpha) break;
+        }
+      }
+      return best;
+    }
+
+    // Events
+    resetBtn.addEventListener('click',()=>{scores={X:0,O:0,D:0}; sx.textContent=0; so.textContent=0; sd.textContent=0; newGame();});
+    newBtn.addEventListener('click',newGame);
+    modeEl.addEventListener('change',newGame);
+
+    // init
+    setupBoard();
+    newGame();
+  </script>
+</body>
+</html>
